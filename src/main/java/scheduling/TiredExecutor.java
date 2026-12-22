@@ -7,12 +7,15 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class TiredExecutor {
 
     private final TiredThread[] workers;
     private final PriorityBlockingQueue<TiredThread> idleMinHeap = new PriorityBlockingQueue<>();
     private final AtomicInteger inFlight = new AtomicInteger(0);
+
+    private final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
 
     public TiredExecutor(int numThreads) {
         // TODO
@@ -22,7 +25,9 @@ public class TiredExecutor {
         for(int i=0; i < numThreads ; i++){
             fatigue = 0.5+rnd.nextDouble();
             workers[i]=new TiredThread(i,fatigue);
-            idleMinHeap.add(workers[i]);
+            final TiredThread worker = workers[i];
+            worker.setOnIdle(() -> release(worker));
+            idleMinHeap.add(worker);
             workers[i].start();
         }
     }
@@ -45,13 +50,8 @@ public class TiredExecutor {
         Runnable wrapped =() ->{
                 try{
                     task.run();
-                }finally{
-                    synchronized (this){
-                        worker.setBusyToFalse();
-                        idleMinHeap.offer(worker);
-                        inFlight.decrementAndGet();
-                        notifyAll();
-                    }
+                }catch(Throwable t){
+                    firstFailure.compareAndSet(null, t);
                 }
             };
         try{
@@ -65,6 +65,12 @@ public class TiredExecutor {
                 throw e;
 
             }
+    }
+
+    private synchronized void release(TiredThread worker) {
+        idleMinHeap.offer(worker);
+        inFlight.decrementAndGet();
+        notifyAll();
     }
 
     public void submitAll(Iterable<Runnable> tasks) {
@@ -82,6 +88,10 @@ public class TiredExecutor {
             } catch(InterruptedException e){
                 Thread.currentThread().interrupt();
             }
+        }
+        Throwable failure = firstFailure.getAndSet(null);
+        if (failure != null) {
+            throw new IllegalStateException("a task failed", failure);
         }
     }
 

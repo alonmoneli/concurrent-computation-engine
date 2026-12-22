@@ -23,11 +23,18 @@ public class TiredThread extends Thread implements Comparable<TiredThread> {
     private final AtomicLong timeIdle = new AtomicLong(0); // Total time spent idle
     private final AtomicLong idleStartTime = new AtomicLong(0); // Timestamp when the worker became idle
 
+    private volatile Runnable onIdle = () -> {};
+
     public TiredThread(int id, double fatigueFactor) {
         this.id = id;
         this.fatigueFactor = fatigueFactor;
         this.idleStartTime.set(System.nanoTime());
         setName(String.format("FF=%.2f", fatigueFactor));
+    }
+
+    /** Runs on this thread after each task, once its fatigue is up to date. */
+    void setOnIdle(Runnable onIdle) {
+        this.onIdle = onIdle;
     }
 
     public int getWorkerId() {
@@ -108,6 +115,7 @@ public class TiredThread extends Thread implements Comparable<TiredThread> {
                 timeUsed.addAndGet(finish-start);
                 busy.set(false);
                 idleStartTime.set(System.nanoTime());
+                onIdle.run();
             }
         }
         catch(InterruptedException e){

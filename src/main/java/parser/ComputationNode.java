@@ -77,7 +77,11 @@ public class ComputationNode {
             ComputationNode lastChild = children.remove(children.size() - 1);
             ComputationNode newNode = new ComputationNode(nodeType, children);
             children = List.of(newNode, lastChild);
-            newNode.associativeNesting();
+        }
+        if (children != null) {
+            for (ComputationNode child : children) {
+                child.associativeNesting();
+            }
         }
     }
 
